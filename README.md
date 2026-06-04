@@ -386,13 +386,17 @@ npm run build
 - **Support**: Contact Revenium support for API key or tracking issues
 - **Community**: [n8n Community Forum](https://community.n8n.io) for general n8n questions
 
-## Documentation
+## Contributing
 
-For detailed documentation, visit [docs.revenium.io](https://docs.revenium.io)
+See [CONTRIBUTING.md](https://github.com/revenium/revenium-middleware-anthropic-n8n/blob/HEAD/CONTRIBUTING.md)
+
+## Code of Conduct
+
+See [CODE_OF_CONDUCT.md](https://github.com/revenium/revenium-middleware-anthropic-n8n/blob/HEAD/CODE_OF_CONDUCT.md)
 
 ## Security
 
-Report security vulnerabilities to **support@revenium.io** (do not create public issues).
+See [SECURITY.md](https://github.com/revenium/revenium-middleware-anthropic-n8n/blob/HEAD/SECURITY.md)
 
 ## License
 
@@ -400,12 +404,9 @@ This project is licensed under the MIT License - see the [LICENSE](https://githu
 
 ## Support
 
-For issues, feature requests, or contributions:
-
 - **Website**: [www.revenium.ai](https://www.revenium.ai)
-- **GitHub Repository**: [revenium/revenium-middleware-anthropic-n8n](https://github.com/revenium/revenium-middleware-anthropic-n8n)
-- **Issues**: [Report bugs or request features](https://github.com/revenium/revenium-middleware-anthropic-n8n/issues)
 - **Documentation**: [docs.revenium.io](https://docs.revenium.io)
+- **Issues**: [Report bugs or request features](https://github.com/revenium/revenium-middleware-anthropic-n8n/issues)
 - **Email**: support@revenium.io
 
 ---

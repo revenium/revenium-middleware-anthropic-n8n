@@ -1,8 +1,7 @@
 {
   "name": "n8n-nodes-revenium-anthropic",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "n8n community node for Anthropic ChatCompletion with automatic Revenium usage tracking",
-  "type": "module",
   "keywords": [
     "n8n-community-node-package",
     "n8n",
@@ -24,6 +23,9 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/revenium/revenium-middleware-anthropic-n8n.git"
+  },
+  "bugs": {
+    "url": "https://github.com/revenium/revenium-middleware-anthropic-n8n/issues"
   },
   "main": "index.js",
   "scripts": {
