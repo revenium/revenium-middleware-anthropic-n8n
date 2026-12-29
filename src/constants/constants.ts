@@ -48,23 +48,13 @@ export const DEFAULT_RATE_LIMIT_CONFIG: RateLimitConfig = {
   maxRequestsPerHour: MAX_REQUESTS_PER_HOUR
 };
 
-export const MODEL_PRIORITIES: Record<string, number> = {
-  'claude-opus-4': 1,
-  'claude-sonnet-4': 2,
-  'claude-haiku-4': 3,
-  'claude-3.5-sonnet': 4,
-  'claude-3.5-haiku': 5,
-  'claude-3-opus': 6,
-  'claude-3-sonnet': 7,
-  'claude-3-haiku': 8,
-};
+export const DEFAULT_MODEL = 'claude-sonnet-5-6';
 
 export const FALLBACK_MODELS: INodePropertyOptions[] = [
-  { name: 'Claude Opus 4', value: 'claude-opus-4-20250514' },
-  { name: 'Claude Sonnet 4', value: 'claude-sonnet-4-20250514' },
-  { name: 'Claude Haiku 4', value: 'claude-haiku-4-20250514' },
-  { name: 'Claude 3.5 Sonnet', value: 'claude-3-5-sonnet-20241022' },
-  { name: 'Claude 3.5 Haiku', value: 'claude-3-5-haiku-20241022' },
+  { name: 'Claude Opus 5.6', value: 'claude-opus-5-6' },
+  { name: 'Claude Sonnet 5.6', value: DEFAULT_MODEL },
+  { name: 'Claude Fable 5.2', value: 'claude-fable-5-2' },
+  { name: 'Claude Haiku 5.5', value: 'claude-haiku-5-5' },
 ];
 
 export const ANTHROPIC_STOP_REASON_MAP: Record<string, 'END' | 'TOKEN_LIMIT' | 'END_SEQUENCE'> = {

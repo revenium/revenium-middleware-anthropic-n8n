@@ -1,0 +1,215 @@
+name: Publish
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/publish.yml", "package.json", "package-lock.json"]
+  workflow_dispatch:
+    inputs:
+      inject_eicar:
+        description: "Pack the harmless EICAR anti-virus test file into the package; the scan must then fail"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the tag to match the package version and to be on main
+        if: github.event_name == 'push'
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at a commit that is not on main"
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install the locked dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run the unit tests
+        run: npm run test:unit
+
+      - name: Add the EICAR test file
+        if: inputs.inject_eicar
+        run: printf '%s%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$' 'H+H*' > dist/eicar.com
+
+      - name: Pack the package
+        run: |
+          mkdir release
+          npm pack --ignore-scripts --pack-destination release
+
+      - name: Resolve the dependencies a customer gets today, since customers do not get the lockfile
+        run: |
+          mkdir resolved
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix resolved "$PWD"/release/*.tgz
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+      - name: Upload the resolved dependency list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: resolved
+          path: resolved/package-lock.json
+          if-no-files-found: error
+
+  scan:
+    name: Malware scan
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the lockfile the package was built from
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release
+          path: release
+
+      - name: Download the resolved dependency list
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: resolved
+          path: resolved
+
+      - name: Scan the package and both dependency lists
+        continue-on-error: ${{ inputs.inject_eicar == true }}
+        uses: revenium/.github/malware-scan@24230a826a71f533f16a512a331e677e2456d40a
+        with:
+          path: release
+          lockfiles: |
+            package-lock.json
+            resolved/package-lock.json
+
+      - name: Download the scan report of the EICAR rehearsal
+        if: inputs.inject_eicar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: malware-scan-report
+          path: scan-report
+
+      - name: Require the scan to report the EICAR test file as a threat
+        if: inputs.inject_eicar
+        run: |
+          if ! jq -e '.verdict == "threat" and any(.clamav.findings[]?; (.path | endswith(".tgz")) and (.signature | test("eicar"; "i")))' \
+            scan-report/report.json > /dev/null; then
+            echo "::error::The scan did not report the EICAR test file in the packed package as a threat"
+            exit 1
+          fi
+
+  publish:
+    name: Publish to npm
+    needs: scan
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag'
+      && github.repository == 'revenium/revenium-middleware-anthropic-n8n'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/n8n-nodes-revenium-anthropic
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release
+          path: release
+
+      - name: Download the scan report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: malware-scan-report
+          path: scan-report
+
+      - name: Require the package to have the checksum that was scanned
+        run: |
+          sha256=$(sha256sum release/*.tgz | cut -d' ' -f1)
+          if ! jq -e --arg sha256 "$sha256" \
+            '.verdict == "clean" and ([.files[].sha256] == [$sha256])' scan-report/report.json > /dev/null; then
+            echo "::error::The package ($sha256) is not the one clean file recorded in the scan report"
+            exit 1
+          fi
+          echo "$sha256 matches the scan report"
+
+      - name: Set up Node.js 24, whose npm 11.5.1 or later supports trusted publishing
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Publish with npm trusted publishing
+        run: npm publish --ignore-scripts ./release/*.tgz
+
+  release:
+    name: Attach the scan report to the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download the scan report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: malware-scan-report
+          path: scan-report
+
+      - name: Attach the scan report to the release, creating the release when the tag has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" scan-report/report.json --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" scan-report/report.json --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Published to https://www.npmjs.com/package/n8n-nodes-revenium-anthropic/v/${GITHUB_REF_NAME#v}. The malware scan report for the published package is attached."
+          fi

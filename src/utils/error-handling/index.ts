@@ -55,6 +55,29 @@ export function getErrorDetails(error: unknown): {
   return details;
 }
 
+export function getErrorSummary(error: unknown): {
+  name: string;
+  code?: string | number;
+  status?: number;
+} {
+  if (!(error instanceof Error)) {
+    return { name: error === null ? 'null' : typeof error };
+  }
+
+  const { code, statusCode, status } = error as Error & {
+    code?: unknown;
+    statusCode?: unknown;
+    status?: unknown;
+  };
+  const httpStatus = [statusCode, status].find(value => typeof value === 'number');
+
+  return {
+    name: error.name,
+    ...(typeof code === 'string' || typeof code === 'number' ? { code } : {}),
+    ...(typeof httpStatus === 'number' ? { status: httpStatus } : {}),
+  };
+}
+
 export function sanitizeForLogging(data: unknown): unknown {
   if (typeof data === 'string') {
     return data.replace(/sk-[a-zA-Z0-9]{48}/g, 'sk-***MASKED***')

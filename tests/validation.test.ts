@@ -19,9 +19,61 @@ import {
   hasUsageMetadata,
   hasTokenUsage,
 } from '../src/utils/index.js';
+import { fakeKey, hidingFailure, leakedKeyParts, refusalOf } from './fixtures/leaked-key-parts.js';
 
 describe('Validation Functions', () => {
   describe('validateCredentials', () => {
+    const credentialsWith = (keys: { anthropicApiKey?: string; reveniumApiKey?: string }) => ({
+      anthropicApiKey: fakeKey('-'),
+      reveniumApiKey: fakeKey('-'),
+      reveniumBaseUrl: 'https://api.revenium.ai',
+      ...keys,
+    });
+
+    const refusalMessage = (credentials: Record<string, unknown>): string => {
+      try {
+        validateCredentials(credentials);
+        return 'nothing thrown';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+
+    it.each([
+      ['a line feed', '\n'],
+      ['a NUL', String.fromCharCode(0)],
+      ['a carriage return', '\r'],
+      ['a space', ' '],
+      ['a non-Latin letter', '\u0436'],
+    ])('does not stop on a Revenium key with %s inside', (_label, separator) => {
+      const message = refusalMessage(credentialsWith({ reveniumApiKey: fakeKey(separator) }));
+
+      expect(leakedKeyParts(message)).toEqual([]);
+      expect(message).toBe('nothing thrown');
+    });
+
+    it('does not stop on a Revenium key of only spaces', () => {
+      expect(refusalMessage(credentialsWith({ reveniumApiKey: '   ' }))).toBe('nothing thrown');
+    });
+
+    it('refuses an Anthropic key with a line feed inside and does not show it', () => {
+      const message = refusalMessage(credentialsWith({ anthropicApiKey: fakeKey('\n') }));
+
+      expect(leakedKeyParts(message)).toEqual([]);
+      expect(message).toBe(refusalOf('Anthropic API key'));
+    });
+
+    it.each([
+      ['a line feed', '\n'],
+      ['a non-breaking space', '\u00a0'],
+    ])('accepts a key with %s at its end and returns it trimmed', async (_label, ending) => {
+      const credentials = await hidingFailure(() =>
+        validateCredentials(credentialsWith({ reveniumApiKey: `${fakeKey('-')}${ending}` }))
+      );
+
+      expect(credentials.reveniumApiKey === fakeKey('-')).toBe(true);
+    });
+
     const validCredentials = {
       anthropicApiKey: 'sk-ant-1234567890abcdef1234567890abcdef',
       reveniumApiKey: 'rev_1234567890abcdef1234567890abcdef',

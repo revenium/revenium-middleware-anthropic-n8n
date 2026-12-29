@@ -7,8 +7,6 @@ yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
 
-# Lock files (not committed per project convention)
-package-lock.json
 package-lock.json.backup
 
 # Diagnostic reports (https://nodejs.org/api/report.html)

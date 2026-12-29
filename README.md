@@ -1,7 +1,7 @@
 # Revenium Anthropic AI Agent for n8n
 
 [![npm version](https://img.shields.io/npm/v/n8n-nodes-revenium-anthropic.svg)](https://www.npmjs.com/package/n8n-nodes-revenium-anthropic)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B-green)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-green)](https://nodejs.org/)
 [![n8n](https://img.shields.io/badge/n8n-community%20node-orange)](https://n8n.io)
 [![Documentation](https://img.shields.io/badge/docs-revenium.io-blue)](https://docs.revenium.io)
 [![Website](https://img.shields.io/badge/website-revenium.ai-blue)](https://www.revenium.ai)
@@ -17,7 +17,7 @@ This custom node provides seamless integration between Anthropic's Claude API an
 
 ## Features
 
-- **Anthropic Claude Integration**: Full support for Claude Opus 4, Sonnet 4, Haiku 4, and Claude 3.x models
+- **Anthropic Claude Integration**: Full support for the Claude Opus, Sonnet, Haiku and Fable model families
 - **Automatic Revenium Tracking**: Fire-and-forget usage tracking with Revenium
 - **Token Usage Monitoring**: Tracks input tokens, output tokens, cache creation tokens, and cache read tokens
 - **Cost & Performance Metrics**: Monitors request duration, time to first token, and response times
@@ -30,7 +30,6 @@ This custom node provides seamless integration between Anthropic's Claude API an
 src/
   constants/          Timeouts, limits, stop reason mappings, circuit breaker config
   services/
-    anthropic/        AnthropicService - model loading, validation, formatting
     revenium/         ReveniumService  - usage tracking, payload building, API calls
   types/              TypeScript interfaces for API, Anthropic, n8n, tool metering
   utils/
@@ -52,23 +51,22 @@ credentials/
   ReveniumAnthropic.credentials.ts   n8n credential type definition
 
 tests/
+  nodes.test.ts                       Both n8n nodes on faked endpoints (21 tests)
   error-handling.test.ts              Error utilities (27 tests)
-  validation.test.ts                  Validators and type guards (51 tests)
-  utils.test.ts                       Stop reasons, timestamps, headers (29 tests)
+  validation.test.ts                  Validators and type guards (60 tests)
+  utils.test.ts                       Timestamps, timeouts, headers (17 tests)
   tool-tracker.test.ts                Tool metering and reporting (23 tests)
   tool-context.test.ts                AsyncLocalStorage context (15 tests)
-  circuit-breaker.test.ts             Batch retry and circuit breaker (10 tests)
-  subscriber-metadata.test.ts         Subscriber object building (10 tests)
+  circuit-breaker.test.ts             Batch retry and circuit breaker (5 tests)
   summary-printer.test.ts             Usage summary formatting (17 tests)
   url-builder.test.ts                 URL normalization (12 tests)
-  anthropic-service.test.ts           Model loading and formatting (20 tests)
-  revenium-service.test.ts            Usage tracking service (28 tests)
+  log-output.test.ts                  Log lines carry sizes and field names, not content (108 tests)
+  publish-workflow.test.ts            Release workflow gates and scan (22 tests)
+  fixtures/
+    anthropic-replies.ts              Anthropic's published example replies
   integration/
     setup.ts                          Shared mocks and test utilities
-    revenium-anthropic-chat-model.integration.test.ts   (12 tests)
-    revenium-ai-agent.integration.test.ts               (9 tests)
-    revenium-api.integration.test.ts                    (13 tests)
-    end-to-end-workflow.integration.test.ts             (5 tests)
+    revenium-ai-agent.integration.test.ts               (7 tests)
 ```
 
 ## Quick Start
@@ -204,7 +202,7 @@ Each API call sends the following to Revenium:
 {
   "provider": "ANTHROPIC",
   "middlewareSource": "n8n",
-  "model": "claude-sonnet-4-20250514",
+  "model": "claude-sonnet-5-6",
   "operationType": "CHAT",
   "costType": "AI",
   "stopReason": "END",
@@ -289,7 +287,7 @@ const result = await meterTool("weather-api", async () => {
 
 ## Testing
 
-The project includes a comprehensive test suite with 281 tests across 15 test files.
+The project includes a comprehensive test suite with 334 tests across 12 test files.
 
 ### Running Tests
 
@@ -317,24 +315,22 @@ npm run test:coverage
 
 | Suite | Tests | Description |
 |-------|-------|-------------|
+| `nodes` | 21 | Both n8n nodes: request sent to Anthropic, usage record sent to Revenium |
 | `error-handling` | 27 | Error creation, message extraction, sanitization |
-| `validation` | 51 | API keys, URLs, models, parameters, type guards |
-| `utils` | 29 | Stop reasons, timestamps, correlation IDs, headers, rate limiting |
+| `validation` | 60 | API keys, URLs, models, parameters, type guards |
+| `utils` | 17 | Timestamps, durations, timeouts, correlation IDs, headers, rate limiting |
 | `tool-tracker` | 23 | Sync/async metering, error capture, metadata, output fields |
 | `tool-context` | 15 | AsyncLocalStorage context management, scoping, nesting |
-| `circuit-breaker` | 10 | Batch retry, circuit breaker states, payload structure |
-| `subscriber-metadata` | 10 | camelCase/snake_case subscriber building |
+| `circuit-breaker` | 5 | Retry, circuit breaker states, configuration fallback |
 | `summary-printer` | 17 | Human/JSON formatting, metrics fetching, cost display |
 | `url-builder` | 12 | URL normalization for /meter/v2 endpoints |
-| `anthropic-service` | 20 | Model loading, filtering, priority sorting, formatting |
-| `revenium-service` | 28 | Usage tracking, token extraction, stop reason mapping |
-| **Integration** | **39** | **End-to-end workflows, API payloads, error codes, credential validation** |
+| **Integration** | **7** | **Agent credentials, tool context, tool metering** |
 
 ## Development
 
 ### Prerequisites
 
-- Node.js >= 18
+- Node.js >= 20
 - npm
 
 ### Setup
@@ -379,6 +375,7 @@ npm run build
 - **Review logs**: Check n8n logs for Revenium API error messages
 - **Test separately**: Verify your Revenium API key works outside n8n
 - **Note**: Tracking failures are non-blocking and will not affect your AI responses
+- **Malformed keys**: When the Revenium key holds a space, a line break or another character that is not visible ASCII inside it, AI calls and tools still run, usage is not recorded and a warning says so. The chat model does not start when the Anthropic key does. Neither message shows the key.
 
 ### Getting Help
 
