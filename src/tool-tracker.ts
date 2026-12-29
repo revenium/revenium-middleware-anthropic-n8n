@@ -2,7 +2,9 @@ import { randomUUID } from "crypto";
 import { ToolMetadata, ToolCallReport, ToolEventPayload } from "./types/tool-metering.js";
 import { getToolContext } from "./tool-context.js";
 import { logger } from "./utils/logger.js";
+import { discardResponseBody } from "./utils/response-body.js";
 import { buildReveniumUrl } from "./utils/url-builder.js";
+import { sendableReveniumKey } from "./utils/validation/index.js";
 
 const MIDDLEWARE_SOURCE = "revenium-anthropic-n8n";
 const TOOL_EVENTS_ENDPOINT = "/tool/events";
@@ -73,6 +75,11 @@ async function sendToolEvent(payload: ToolEventPayload): Promise<void> {
     return;
   }
 
+  const apiKey = sendableReveniumKey(config.apiKey);
+  if (!apiKey) {
+    return;
+  }
+
   const url = buildReveniumUrl(config.baseUrl, TOOL_EVENTS_ENDPOINT);
 
   logger.debug("Sending tool event to Revenium: %s", url);
@@ -85,29 +92,26 @@ async function sendToolEvent(payload: ToolEventPayload): Promise<void> {
     headers: {
       "Content-Type": "application/json",
       "Accept": "application/json",
-      "x-api-key": config.apiKey,
+      "x-api-key": apiKey,
     },
     body: JSON.stringify(payload),
     signal: controller.signal,
   }).finally(() => clearTimeout(timeoutId));
 
-  logger.debug("Tool event response: status=%d, statusText=%s, transactionId=%s, toolId=%s",
+  logger.debug("Tool event response: status=%d, transactionId=%s, toolId=%s",
     response.status,
-    response.statusText,
     payload.transactionId,
     payload.toolId
   );
 
   if (!response.ok) {
-    const responseText = await response.text().catch(() => 'Unknown error');
-    logger.error("Tool event API error: status=%d, statusText=%s, body=%s, transactionId=%s, toolId=%s",
+    await discardResponseBody(response);
+    logger.error("Tool event API error: status=%d, transactionId=%s, toolId=%s",
       response.status,
-      response.statusText,
-      responseText,
       payload.transactionId,
       payload.toolId
     );
-    throw new Error(`Revenium tool event API error: ${response.status} ${response.statusText}`);
+    throw new Error(`Revenium tool event API error: ${response.status}`);
   }
 }
 

@@ -5,12 +5,14 @@ images/
 tests/
 
 package.json
+package-lock.json
 tsconfig.json
 tsconfig.build.json
 gulpfile.cjs
 eslint.config.js
 vitest.config.ts
 .prettierrc
+.github/workflows/publish.yml
 
 .env.example
 .gitignore

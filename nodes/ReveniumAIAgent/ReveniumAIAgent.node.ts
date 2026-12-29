@@ -14,7 +14,9 @@ import type {
 	LangChainMessage
 } from '../../src/types/index.js';
 import {
+	createReveniumError,
 	getErrorDetails,
+	getErrorSummary,
 	getTimeoutConfig,
 	hasValidSchema,
 	isN8nMemoryConnection,
@@ -302,6 +304,17 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 		}
 	}
 
+	private static describeFields(value: unknown): string[] | string {
+		if (value === null) return 'null';
+		return typeof value === 'object' ? Object.keys(value) : typeof value;
+	}
+
+	private static logDevelopmentErrorDetails(label: string, error: unknown): void {
+		if (process.env.NODE_ENV === 'development') {
+			logger.debug(`${label}: %O`, getErrorDetails(error));
+		}
+	}
+
 	private static shouldSkipMemoryLoading(memory: unknown, memoryOptions: N8nMemoryOptions): boolean {
 		return !memory || memoryOptions.includePrevious === false;
 	}
@@ -323,7 +336,7 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 	}
 
 	private static searchAllMemoryFields(memoryVariables: Record<string, unknown>): unknown[] {
-		logger.debug('Checking all memory variable fields: %O', memoryVariables);
+		logger.debug('Checking all memory variable fields: %O', Object.keys(memoryVariables));
 
 		for (const [key, value] of Object.entries(memoryVariables)) {
 			if (Array.isArray(value) && value.length > 0) {
@@ -394,12 +407,13 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 
 			logger.info(`Total conversation history loaded: ${limitedHistory.length} messages`);
 			if (limitedHistory.length > 0) {
-				logger.debug('Sample history item: %O', limitedHistory[0]);
+				logger.debug('Sample history item fields: %O', this.describeFields(limitedHistory[0]));
 			}
 
 			return limitedHistory;
 		} catch (error) {
-			logger.error('Error loading memory: %O', error);
+			logger.error('Error loading memory: %O', getErrorSummary(error));
+			this.logDevelopmentErrorDetails('Full memory load error details', error);
 			return [];
 		}
 	}
@@ -459,9 +473,10 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 				};
 
 				toolSchemas.push(functionSchema);
-				logger.debug(`Added tool schema for ${tool.name}: %O`, functionSchema);
+				logger.debug(`Added tool schema for ${tool.name}: fields=%O`, Object.keys(functionSchema.function.parameters.properties));
 			} catch (error) {
-				logger.error(`Error processing tool ${tool.name}: %O`, error);
+				logger.error(`Error processing tool ${tool.name}: %O`, getErrorSummary(error));
+				this.logDevelopmentErrorDetails('Full tool schema error details', error);
 			}
 		}
 
@@ -580,7 +595,8 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 					this.processObjectHistoryMessage(historyMessage, messages);
 				}
 			} catch (error) {
-				logger.warning('Error processing history message: %O', error);
+				logger.warning('Error processing history message: %O', getErrorSummary(error));
+				this.logDevelopmentErrorDetails('Full history message error details', error);
 			}
 		}
 
@@ -606,7 +622,7 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 				const toolOptions = this.getNodeParameter('toolOptions', i, {}) as N8nToolOptions;
 
 				const userMessage = ReveniumAnthropicAIAgent.getUserMessage(this, i, items);
-				logger.info(`Processing user message: "${userMessage}"`);
+				logger.info('Processing user message: length=%d', typeof userMessage === 'string' ? userMessage.length : 0);
 
 				const conversationHistory = await ReveniumAnthropicAIAgent.loadConversationHistory(memory, memoryOptions);
 
@@ -686,11 +702,9 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 					});
 				} catch (error) {
 					const errorDetails = getErrorDetails(error);
-					logger.error('Error calling chat model: %s', errorDetails.message);
+					logger.error('Error calling chat model: %O', getErrorSummary(error));
 
-					if (process.env.NODE_ENV === 'development') {
-						logger.debug('Model invocation error details: %O', errorDetails);
-					}
+					ReveniumAnthropicAIAgent.logDevelopmentErrorDetails('Model invocation error details', error);
 
 					throw new NodeOperationError(this.getNode(), `Chat model invocation failed: ${errorDetails.message}`);
 				}
@@ -711,11 +725,13 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 							if (!toolCall || typeof toolCall !== 'object' ||
 								!toolCall.name || typeof toolCall.name !== 'string' ||
 								!toolCall.args || typeof toolCall.args !== 'object') {
-								logger.error('Invalid tool call structure: %O', toolCall);
+								logger.error('Invalid tool call structure: name=%s, argument fields=%O',
+									typeof toolCall?.name === 'string' ? toolCall.name : 'missing',
+									ReveniumAnthropicAIAgent.describeFields(toolCall?.args));
 								continue;
 							}
 
-							logger.debug('Executing tool: %s with args: %O', toolCall.name, toolCall.args);
+							logger.debug('Executing tool: %s with argument fields: %O', toolCall.name, Object.keys(toolCall.args));
 
 							const tool = tools.find((t: { name: string; description?: unknown; call?: Function; invoke?: Function }) => t.name === toolCall.name);
 							if (!tool) {
@@ -729,16 +745,17 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 								? tool.call(toolCall.args)
 								: typeof tool.invoke === 'function'
 								? tool.invoke(toolCall.args)
-								: Promise.reject(new Error(`Tool ${toolCall.name} has no call or invoke method`));
+								: Promise.reject(createReveniumError(`Tool ${toolCall.name} has no call or invoke method`, undefined, 'TOOL_NOT_CALLABLE'));
 
 							const toolResult: unknown = await Promise.race([
 								toolExecution,
 								new Promise<never>((_, reject) =>
-									setTimeout(() => reject(new Error(`Tool execution timeout after ${toolTimeout}ms`)), toolTimeout)
+									setTimeout(() => reject(createReveniumError(`Tool execution timeout after ${toolTimeout}ms`, undefined, 'TOOL_TIMEOUT')), toolTimeout)
 								)
 							]);
 
-							logger.debug('Tool %s result: %O', toolCall.name, toolResult);
+							logger.debug('Tool %s result: type=%s, length=%s', toolCall.name, typeof toolResult,
+								typeof toolResult === 'string' ? toolResult.length : 'N/A');
 
 							if (memory && toolOptions.saveToolCalls !== false) {
 								try {
@@ -760,18 +777,15 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 										logger.debug('Saved tool call to memory: %s', toolCall.name);
 									}
 								} catch (memoryError) {
-									const errorDetails = getErrorDetails(memoryError);
-									logger.error('Error saving tool call to memory: %s', errorDetails.message);
+									logger.error('Error saving tool call to memory: %O', getErrorSummary(memoryError));
+									ReveniumAnthropicAIAgent.logDevelopmentErrorDetails('Full tool call save error details', memoryError);
 								}
 							}
 
 							iterationCount++;
 						} catch (toolError) {
-							const errorDetails = getErrorDetails(toolError);
-							logger.error('Error executing tool %s: %s', toolCall.name, errorDetails.message);
-							if (process.env.NODE_ENV === 'development') {
-								logger.debug('Full tool execution error details: %O', errorDetails);
-							}
+							logger.error('Error executing tool %s: %O', toolCall.name, getErrorSummary(toolError));
+							ReveniumAnthropicAIAgent.logDevelopmentErrorDetails('Full tool execution error details', toolError);
 							iterationCount++;
 						}
 					}
@@ -798,11 +812,8 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 							logger.warning('Memory does not support saveContext method');
 						}
 					} catch (error) {
-						const errorDetails = getErrorDetails(error);
-						logger.error('Error saving to memory: %s', errorDetails.message);
-						if (process.env.NODE_ENV === 'development') {
-							logger.debug('Full memory save error details: %O', errorDetails);
-						}
+						logger.error('Error saving to memory: %O', getErrorSummary(error));
+						ReveniumAnthropicAIAgent.logDevelopmentErrorDetails('Full memory save error details', error);
 					}
 				}
 
@@ -824,7 +835,7 @@ export class ReveniumAnthropicAIAgent implements INodeType {
 				const errorMessage = error instanceof Error ? error.message : String(error);
 				const errorStack = error instanceof Error ? error.stack : undefined;
 
-				logger.error('AI Agent execution error: %s', errorMessage);
+				logger.error('AI Agent execution error: %O', getErrorSummary(error));
 				if (errorStack && process.env.NODE_ENV === 'development') {
 					logger.debug('Error stack: %s', errorStack);
 				}

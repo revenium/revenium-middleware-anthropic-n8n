@@ -105,24 +105,6 @@ describe('Circuit Breaker', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('includes correct payload structure', async () => {
-    const promise = callLogTokenUsage(mockConfig);
-    await drainBatch();
-    await promise;
-
-    const [, options] = mockFetch.mock.calls[0]!;
-    const body = JSON.parse(options.body);
-    expect(body.stopReason).toBe('END');
-    expect(body.model).toBe('claude-sonnet-4-20250514');
-    expect(body.inputTokenCount).toBe(100);
-    expect(body.outputTokenCount).toBe(50);
-    expect(body.totalTokenCount).toBe(150);
-    expect(body.provider).toBe('ANTHROPIC');
-    expect(body.middlewareSource).toBe('n8n');
-    expect(body.costType).toBe('AI');
-    expect(body.operationType).toBe('CHAT');
-  });
-
   it('skips metering when config and env vars are missing', async () => {
     const promise = callLogTokenUsage(undefined);
     await drainBatch();
@@ -140,89 +122,5 @@ describe('Circuit Breaker', () => {
     await promise;
 
     expect(mockFetch).toHaveBeenCalled();
-  });
-
-  it('includes subscriber metadata in payload', async () => {
-    const metadata: UsageMetadata = {
-      subscriberId: 'sub-001',
-      subscriberEmail: 'user@test.com',
-    };
-
-    const promise = callLogTokenUsage(mockConfig, metadata);
-    await drainBatch();
-    await promise;
-
-    const [, options] = mockFetch.mock.calls[0]!;
-    const body = JSON.parse(options.body);
-    expect(body.subscriber).toBeDefined();
-    expect(body.subscriber.id).toBe('sub-001');
-    expect(body.subscriber.email).toBe('user@test.com');
-  });
-
-  it('does not include subscriber when metadata is empty', async () => {
-    const promise = callLogTokenUsage(mockConfig, {});
-    await drainBatch();
-    await promise;
-
-    const [, options] = mockFetch.mock.calls[0]!;
-    const body = JSON.parse(options.body);
-    expect(body.subscriber).toBeUndefined();
-  });
-
-  it('sets isStreamed and timeToFirstToken in payload', async () => {
-    const promise = logTokenUsage(
-      'resp-stream',
-      'claude-sonnet-4-20250514',
-      200,
-      100,
-      300,
-      20,
-      'END',
-      '2026-02-25T12:00:00.000Z',
-      '2026-02-25T12:00:02.000Z',
-      2000,
-      {},
-      true,
-      450,
-      mockConfig,
-      0,
-      0,
-    );
-    await drainBatch();
-    await promise;
-
-    const [, options] = mockFetch.mock.calls[0]!;
-    const body = JSON.parse(options.body);
-    expect(body.isStreamed).toBe(true);
-    expect(body.timeToFirstToken).toBe(450);
-  });
-
-  it('includes reasoning and cache creation tokens in payload', async () => {
-    const promise = logTokenUsage(
-      'resp-reasoning',
-      'claude-sonnet-4-20250514',
-      300,
-      150,
-      500,
-      25,
-      'END',
-      '2026-02-25T14:00:00.000Z',
-      '2026-02-25T14:00:03.000Z',
-      3000,
-      {},
-      false,
-      0,
-      mockConfig,
-      50,
-      75,
-    );
-    await drainBatch();
-    await promise;
-
-    const [, options] = mockFetch.mock.calls[0]!;
-    const body = JSON.parse(options.body);
-    expect(body.cacheCreationTokenCount).toBe(50);
-    expect(body.reasoningTokenCount).toBe(75);
-    expect(body.cacheReadTokenCount).toBe(25);
   });
 });

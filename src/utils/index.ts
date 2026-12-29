@@ -28,6 +28,8 @@ import type {
 } from '../types/index.js';
 
 import { logger } from './logger.js';
+import { discardResponseBody, readJsonBody } from './response-body.js';
+import { requireSendableApiKey, sendableReveniumKey } from './validation/index.js';
 
 export {
   extractPrompts,
@@ -503,6 +505,10 @@ function validateMeteringPrerequisites(
     return null;
   }
 
+  if (!sendableReveniumKey(apiKey)) {
+    return null;
+  }
+
   const circuitBreakerConfig = DEFAULT_CIRCUIT_BREAKER_CONFIG;
 
   if (!shouldAllowRequest(circuitBreakerConfig)) {
@@ -535,8 +541,8 @@ export function validateCredentials(
   }
 
   const credentials: ReveniumAnthropicCredentials = {
-    anthropicApiKey,
-    reveniumApiKey,
+    anthropicApiKey: requireSendableApiKey(anthropicApiKey, 'Anthropic API key'),
+    reveniumApiKey: String(reveniumApiKey).trim(),
     reveniumBaseUrl:
       (rawCredentials.reveniumBaseUrl as string) || 'https://api.revenium.ai',
   };
@@ -584,7 +590,7 @@ export function getSecureHeaders(apiKey: string): Record<string, string> {
   return {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    'x-api-key': apiKey,
+    'x-api-key': requireSendableApiKey(apiKey, 'Revenium API key'),
     'X-Correlation-ID': generateCorrelationId(),
     'User-Agent': 'n8n-revenium-anthropic-middleware/1.0.0',
     'Cache-Control': 'no-store',
@@ -599,7 +605,11 @@ export function validateResponseHeaders(_response: Response): boolean {
 export async function createCompletion(
   request: CreateCompletionRequest,
   config: ReveniumConfig
-): Promise<CreateCompletionResponse> {
+): Promise<CreateCompletionResponse | null> {
+  if (!sendableReveniumKey(config.apiKey)) {
+    return null;
+  }
+
   const { buildReveniumUrl } = await import('./url-builder.js');
 
   const reveniumUrl = buildReveniumUrl(config.baseUrl, '/ai/completions');
@@ -625,16 +635,14 @@ export async function createCompletion(
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'Unknown error');
-      throw new Error(
-        `Revenium API error: ${response.status} ${response.statusText} - ${errorText}`
-      );
+      await discardResponseBody(response);
+      throw new Error(`Revenium API error: ${response.status}`);
     }
 
-    const result = (await response.json()) as CreateCompletionResponse;
+    const result = (await readJsonBody(response)) as CreateCompletionResponse;
     logger.debug(
-      'Revenium completion response: responseId=%s',
-      result.id
+      'Revenium completion response: transactionId=%s',
+      request.transactionId
     );
 
     return result;
@@ -719,7 +727,7 @@ export function calculateDuration(startTime: number, endTime?: number): number {
   return (endTime || Date.now()) - startTime;
 }
 
-export { createReveniumError, getErrorDetails, getErrorMessage, sanitizeForLogging, safeStringify } from './error-handling/index.js';
+export { createReveniumError, getErrorDetails, getErrorMessage, getErrorSummary, sanitizeForLogging, safeStringify } from './error-handling/index.js';
 
 export {
   hasValidSchema,

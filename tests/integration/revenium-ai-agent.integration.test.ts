@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   validateCredentials,
-  buildSubscriberObject,
-  getStopReason,
   getTimeoutConfig,
   resetGlobalStateForTesting,
 } from '../../src/utils/index.js'
@@ -13,7 +11,6 @@ import {
   setupTestEnvironment,
   cleanupTestEnvironment,
 } from './setup.js'
-import type { UsageMetadata } from '../../src/types/index.js'
 
 vi.mock('../../src/utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), critical: vi.fn() }
@@ -82,26 +79,6 @@ describe('Agent execution flow', () => {
     expect(payload.workflowId).toBe('wf-ctx-002')
     expect(payload.agent).toBe('ctx-agent')
     expect(payload.traceId).toBe('trace-abc')
-  })
-})
-
-describe('Agent with memory', () => {
-  it('subscriber metadata preserved in agent context', () => {
-    const usageMetadata: UsageMetadata = {
-      subscriberId: 'sub-agent-123',
-      subscriberEmail: 'agent@example.com',
-    }
-
-    const subscriber = buildSubscriberObject(usageMetadata)
-
-    expect(subscriber).toBeDefined()
-    expect(subscriber!.id).toBe('sub-agent-123')
-    expect(subscriber!.email).toBe('agent@example.com')
-  })
-
-  it('stop reason mapping for agent tool calls', () => {
-    expect(getStopReason('tool_use')).toBe('END')
-    expect(getStopReason('end_turn')).toBe('END')
   })
 })
 

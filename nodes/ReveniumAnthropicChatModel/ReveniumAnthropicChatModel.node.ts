@@ -20,10 +20,12 @@ import type {
   UsageMetadata,
   SubscriberInfo,
 } from '../../src/types/index.js';
+import { DEFAULT_MODEL, FALLBACK_MODELS } from '../../src/constants/constants.js';
 import {
   validateCredentials,
   createReveniumError,
   getErrorDetails,
+  getErrorSummary,
   getTimeoutConfig,
   validateSecureUrl,
   validateModelName,
@@ -37,7 +39,9 @@ import {
   getMaxPromptSize,
 } from '../../src/utils/index.js';
 import { logger } from '../../src/utils/logger.js';
+import { discardResponseBody } from '../../src/utils/response-body.js';
 import { buildReveniumUrl } from '../../src/utils/url-builder.js';
+import { sendableReveniumKey } from '../../src/utils/validation/index.js';
 
 class ReveniumTrackedChatAnthropic extends ChatAnthropic {
   private reveniumCredentials: ReveniumAnthropicCredentials;
@@ -83,10 +87,6 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
       messageKeys: message ? Object.keys(message) : [],
       messageId: (message as { id?: string })?.id,
     });
-
-    if (responseMetadata) {
-      logger.debug('Response metadata structure: %O', responseMetadata);
-    }
   }
 
   private findUsageData(
@@ -460,8 +460,8 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
     } catch (error) {
       const errorDetails = getErrorDetails(error);
       logger.error(
-        'Revenium Chat Model - streaming error: %s',
-        errorDetails.message
+        'Revenium Chat Model - streaming error: %O',
+        getErrorSummary(error)
       );
       if (error instanceof Error && error.name === 'ReveniumError') {
         throw error;
@@ -691,11 +691,6 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
       logger.warning(
         'No usage data found in any location - skipping Revenium tracking'
       );
-      logger.debug(
-        'Available data for debugging: responseMetadata=%O, usageMetadata=%O',
-        responseMetadata,
-        usageMetadata
-      );
       return null;
     }
 
@@ -764,16 +759,19 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
   private async sendToReveniumAPI(
     payload: Record<string, unknown>
   ): Promise<void> {
+    const apiKey = sendableReveniumKey(this.reveniumCredentials.reveniumApiKey);
+    if (!apiKey) {
+      return;
+    }
+
     const reveniumUrl = buildReveniumUrl(
       this.reveniumCredentials.reveniumBaseUrl,
       '/ai/completions'
     );
     logger.debug(
-      'Revenium API call details: url=%s, apiKeyPrefix=%s, baseUrl=%s',
+      'Revenium API call details: url=%s, apiKey=%s, baseUrl=%s',
       reveniumUrl,
-      this.reveniumCredentials.reveniumApiKey
-        ? this.reveniumCredentials.reveniumApiKey.substring(0, 8) + '...'
-        : 'MISSING',
+      this.reveniumCredentials.reveniumApiKey ? 'set' : 'MISSING',
       this.reveniumCredentials.reveniumBaseUrl
     );
 
@@ -782,31 +780,22 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'x-api-key': this.reveniumCredentials.reveniumApiKey,
+        'x-api-key': apiKey,
         'User-Agent': 'n8n-revenium-anthropic-middleware/1.0.0',
       },
       body: JSON.stringify(payload),
     });
+    await discardResponseBody(response);
 
     if (!response.ok) {
-      const responseText = await response.text();
-      logger.error(
-        'Revenium API error: status=%d, statusText=%s, body=%s',
-        response.status,
-        response.statusText,
-        responseText
-      );
-      throw new Error(
-        `Revenium API error: ${response.status} ${response.statusText} - ${responseText}`
-      );
+      logger.error('Revenium API error: status=%d', response.status);
+      throw new Error(`Revenium API error: ${response.status}`);
     }
 
-    const responseBody = await response.text();
     logger.info(
-      'Revenium tracking successful: requestId=%s, tokens=%d, response=%s',
+      'Revenium tracking successful: requestId=%s, tokens=%d',
       payload.transactionId,
-      payload.totalTokenCount,
-      responseBody
+      payload.totalTokenCount
     );
   }
 
@@ -840,7 +829,7 @@ class ReveniumTrackedChatAnthropic extends ChatAnthropic {
         this.reveniumCredentials.usageMetadata
       );
       if (subscriber) {
-        logger.debug('Built subscriber object: %O', subscriber);
+        logger.debug('Built subscriber object with fields: %O', Object.keys(subscriber));
       } else {
         logger.debug('No subscriber metadata provided');
       }
@@ -964,7 +953,7 @@ export class ReveniumAnthropicChatModel implements INodeType {
         typeOptions: {
           loadOptionsMethod: 'getModels',
         },
-        default: 'claude-sonnet-4-20250514',
+        default: DEFAULT_MODEL,
         displayOptions: {
           show: {
             model: ['fromList'],
@@ -975,8 +964,8 @@ export class ReveniumAnthropicChatModel implements INodeType {
         displayName: 'Model ID',
         name: 'modelId',
         type: 'string',
-        default: 'claude-sonnet-4-20250514',
-        placeholder: 'claude-sonnet-4-20250514',
+        default: DEFAULT_MODEL,
+        placeholder: DEFAULT_MODEL,
         description: 'Custom model ID to use',
         displayOptions: {
           show: {
@@ -1151,14 +1140,6 @@ export class ReveniumAnthropicChatModel implements INodeType {
       async getModels(
         this: ILoadOptionsFunctions
       ): Promise<INodePropertyOptions[]> {
-        const fallbackModels: INodePropertyOptions[] = [
-          { name: 'Claude Opus 4', value: 'claude-opus-4-20250514' },
-          { name: 'Claude Sonnet 4', value: 'claude-sonnet-4-20250514' },
-          { name: 'Claude Haiku 4', value: 'claude-haiku-4-20250514' },
-          { name: 'Claude 3.5 Sonnet', value: 'claude-3-5-sonnet-20241022' },
-          { name: 'Claude 3.5 Haiku', value: 'claude-3-5-haiku-20241022' },
-        ];
-
         try {
           const rawCredentials =
             await this.getCredentials('reveniumAnthropic');
@@ -1168,7 +1149,7 @@ export class ReveniumAnthropicChatModel implements INodeType {
             logger.warning(
               'No Anthropic API key found, using fallback models'
             );
-            return fallbackModels;
+            return FALLBACK_MODELS;
           }
 
           const baseURL =
@@ -1218,7 +1199,7 @@ export class ReveniumAnthropicChatModel implements INodeType {
             logger.warning(
               'Invalid response from Anthropic API, using fallback models'
             );
-            return fallbackModels;
+            return FALLBACK_MODELS;
           }
 
           const models = modelsResponse.data;
@@ -1227,94 +1208,19 @@ export class ReveniumAnthropicChatModel implements INodeType {
             models.length
           );
 
-          const chatModelPatterns = [
-            /^claude-opus/,
-            /^claude-sonnet/,
-            /^claude-haiku/,
-            /^claude-3/,
-            /^claude-2/,
-          ];
-
-          const chatModels = models.filter((model: unknown) => {
-            if (!hasValidId(model)) {
-              return false;
-            }
-            const modelId = model.id.toLowerCase();
-            return chatModelPatterns.some(pattern => pattern.test(modelId));
-          });
-
-          const nameMap: Record<string, string> = {
-            'claude-opus-4': 'Claude Opus 4',
-            'claude-sonnet-4': 'Claude Sonnet 4',
-            'claude-haiku-4': 'Claude Haiku 4',
-            'claude-3-5-sonnet': 'Claude 3.5 Sonnet',
-            'claude-3-5-haiku': 'Claude 3.5 Haiku',
-            'claude-3-opus': 'Claude 3 Opus',
-            'claude-3-sonnet': 'Claude 3 Sonnet',
-            'claude-3-haiku': 'Claude 3 Haiku',
-            'claude-2': 'Claude 2',
-          };
-
-          const getPriority = (id: string): number => {
-            if (id.startsWith('claude-opus-4')) return 1000;
-            if (id.startsWith('claude-sonnet-4')) return 950;
-            if (id.startsWith('claude-haiku-4')) return 900;
-            if (id.startsWith('claude-3-5-sonnet')) return 850;
-            if (id.startsWith('claude-3-5-haiku')) return 800;
-            if (id.startsWith('claude-3-opus')) return 750;
-            if (id.startsWith('claude-3-sonnet')) return 700;
-            if (id.startsWith('claude-3-haiku')) return 650;
-            if (id.startsWith('claude-2')) return 500;
-            return 100;
-          };
-
-          const sortedModels = chatModels.sort((a: unknown, b: unknown) => {
-            if (!hasValidId(a) || !hasValidId(b)) {
-              return 0;
-            }
-
-            const aId = a.id.toLowerCase();
-            const bId = b.id.toLowerCase();
-
-            const priorityDiff = getPriority(bId) - getPriority(aId);
-            if (priorityDiff !== 0) return priorityDiff;
-
-            return aId.localeCompare(bId);
-          });
-
-          const modelOptions: INodePropertyOptions[] = sortedModels.map(
-            (model: unknown) => {
-              if (!hasValidId(model)) {
-                return { name: 'Unknown Model', value: 'unknown' };
-              }
-
-              const modelId = model.id;
-              let displayName = modelId;
-
-              for (const [prefix, name] of Object.entries(nameMap)) {
-                if (modelId.startsWith(prefix)) {
-                  const suffix = modelId.slice(prefix.length);
-                  if (suffix && suffix.startsWith('-')) {
-                    displayName = `${name} (${suffix.slice(1)})`;
-                  } else {
-                    displayName = name;
-                  }
-                  break;
-                }
-              }
-
-              return {
-                name: displayName,
-                value: modelId,
-              };
-            }
-          );
+          const modelOptions: INodePropertyOptions[] = models
+            .filter(model => hasValidId(model) && model.id.startsWith('claude-'))
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+            .map(model => ({
+              name: model.display_name || model.id,
+              value: model.id,
+            }));
 
           if (modelOptions.length === 0) {
             logger.warning(
               'No suitable chat models found in API response, using fallback'
             );
-            return fallbackModels;
+            return FALLBACK_MODELS;
           }
 
           logger.info(
@@ -1334,7 +1240,7 @@ export class ReveniumAnthropicChatModel implements INodeType {
           }
 
           logger.info('Using fallback model list');
-          return fallbackModels;
+          return FALLBACK_MODELS;
         }
       },
     },
@@ -1449,8 +1355,8 @@ export class ReveniumAnthropicChatModel implements INodeType {
     const chatModelConfig: Record<string, unknown> = {
       anthropicApiKey: credentials.anthropicApiKey,
       model: modelName,
-      temperature: options.temperature || 0.7,
-      topP: options.topP || 1,
+      temperature: options.temperature,
+      topP: options.topP,
       topK:
         options.topK && options.topK > 0 ? options.topK : undefined,
       timeout: options.timeout || 60000,

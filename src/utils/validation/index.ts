@@ -1,3 +1,5 @@
+import { logger } from '../logger.js';
+
 export function validateApiKey(apiKey: unknown, keyType: string = 'API key'): boolean {
   if (typeof apiKey !== 'string') {
     throw new Error(`Invalid ${keyType}: must be a string`);
@@ -18,6 +20,32 @@ export function validateApiKey(apiKey: unknown, keyType: string = 'API key'): bo
   }
 
   return true;
+}
+
+const SENDABLE_API_KEY = /^[!-~]+$/;
+
+const UNRECORDED_USAGE_WARNING =
+  'Revenium usage is not being recorded: the Revenium API key is blank or holds a character that cannot be sent. Copy the key again.';
+
+export function isSendableApiKey(apiKey: string): boolean {
+  return SENDABLE_API_KEY.test(apiKey.trim());
+}
+
+export function sendableReveniumKey(apiKey: string): string | null {
+  if (isSendableApiKey(apiKey)) {
+    return apiKey.trim();
+  }
+  logger.warning(UNRECORDED_USAGE_WARNING);
+  return null;
+}
+
+export function requireSendableApiKey(apiKey: string, keyType: string): string {
+  if (!isSendableApiKey(apiKey)) {
+    throw new Error(
+      `Invalid ${keyType}: it is blank, or it contains a line break or another character that cannot be sent. Copy the key again.`
+    );
+  }
+  return apiKey.trim();
 }
 
 export function validateSecureUrl(url: unknown, allowHttp: boolean = false): boolean {

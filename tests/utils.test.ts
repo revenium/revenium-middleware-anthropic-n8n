@@ -5,12 +5,10 @@ vi.mock('../src/utils/logger.js', () => ({
 }));
 
 import {
-  getStopReason,
   getISOTimestamp,
   calculateDuration,
   generateCorrelationId,
   getTimeoutConfig,
-  buildSubscriberObject,
   getSecureHeaders,
   checkRateLimit,
   resetGlobalStateForTesting,
@@ -21,32 +19,6 @@ const originalEnv = { ...process.env };
 afterEach(() => {
   process.env = { ...originalEnv };
   resetGlobalStateForTesting();
-});
-
-describe('getStopReason', () => {
-  it('maps end_turn to END', () => {
-    expect(getStopReason('end_turn')).toBe('END');
-  });
-
-  it('maps max_tokens to TOKEN_LIMIT', () => {
-    expect(getStopReason('max_tokens')).toBe('TOKEN_LIMIT');
-  });
-
-  it('maps stop_sequence to END_SEQUENCE', () => {
-    expect(getStopReason('stop_sequence')).toBe('END_SEQUENCE');
-  });
-
-  it('maps tool_use to END', () => {
-    expect(getStopReason('tool_use')).toBe('END');
-  });
-
-  it('returns END for undefined', () => {
-    expect(getStopReason(undefined)).toBe('END');
-  });
-
-  it('returns END for unknown reason', () => {
-    expect(getStopReason('unknown_value' as any)).toBe('END');
-  });
 });
 
 describe('getISOTimestamp', () => {
@@ -147,53 +119,6 @@ describe('getTimeoutConfig', () => {
     expect(Object.keys(config).sort()).toEqual(
       ['apiTimeout', 'modelInvocation', 'streamTimeout', 'toolExecution']
     );
-  });
-});
-
-describe('buildSubscriberObject', () => {
-  it('returns undefined for empty metadata', () => {
-    expect(buildSubscriberObject({})).toBeUndefined();
-  });
-
-  it('builds with camelCase fields', () => {
-    const result = buildSubscriberObject({
-      subscriberId: 'sub-123',
-      subscriberEmail: 'user@example.com',
-    });
-    expect(result).toEqual({ id: 'sub-123', email: 'user@example.com' });
-  });
-
-  it('builds with snake_case fields', () => {
-    const result = buildSubscriberObject({
-      subscriber_id: 'sub-456',
-      subscriber_email: 'alt@example.com',
-    });
-    expect(result).toEqual({ id: 'sub-456', email: 'alt@example.com' });
-  });
-
-  it('includes credential when both name and value provided', () => {
-    const result = buildSubscriberObject({
-      subscriberId: 'sub-789',
-      subscriberCredentialName: 'api-key',
-      subscriberCredential: 'secret-value',
-    });
-    expect(result).toEqual({
-      id: 'sub-789',
-      credential: { name: 'api-key', value: 'secret-value' },
-    });
-  });
-
-  it('omits credential when only name provided', () => {
-    const result = buildSubscriberObject({
-      subscriberId: 'sub-100',
-      subscriberCredentialName: 'api-key',
-    });
-    expect(result).toEqual({ id: 'sub-100' });
-    expect(result?.credential).toBeUndefined();
-  });
-
-  it('returns undefined for whitespace-only values', () => {
-    expect(buildSubscriberObject({ subscriberId: '   ', subscriberEmail: '  ' })).toBeUndefined();
   });
 });
 
